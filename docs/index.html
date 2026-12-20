@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#121121"><meta name="referrer" content="no-referrer">
+<title>WiFi Audio Streamer</title>
+<link rel="manifest" href="app.webmanifest"><link rel="icon" href="192.png"><link rel="apple-touch-icon" href="192.png">
+<link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+</head><body>
+<header><strong><img src="192.png" alt="" width="38"> WiFi Audio</strong><button id="install">↓ Install app</button></header>
+<main>
+<section id="monitor">
+<div class="line"><span id="signal">● &nbsp; STANDBY</span><time>00:00</time></div>
+<canvas id="wave" width="880" height="420" aria-hidden="true"></canvas>
+<div><small>WIFI AUDIO &nbsp; / &nbsp; 01</small><h1 id="headline">Send audio.</h1><p id="intro">Share sound with another device on your Wi-Fi.</p></div>
+</section>
+<section id="controls">
+<nav><button id="host" aria-pressed="true">Host</button><button id="listen" aria-pressed="false">Listen</button></nav>
+<div id="sources">
+<h2>Choose a source</h2>
+<label id="tabOption"><input type="radio" name="source" checked><span>Tab or system audio<sub>Enable audio in the browser’s share dialog.</sub></span></label>
+<label><input type="radio" name="source" id="mic"><span>Microphone<sub>Speak through another device.</sub></span></label>
+<button class="primary" id="start">Create invitation &nbsp; →</button>
+</div>
+<div id="pair" hidden>
+<h2 id="instruction"></h2><p id="hint"></p>
+<div id="out" hidden><canvas id="qr"></canvas><button id="copy">Copy code</button><textarea readonly id="output" hidden aria-label="Your code"></textarea></div>
+<div id="entry"><textarea id="input" placeholder="Paste pairing code" aria-label="Pairing code" spellcheck="false"></textarea>
+<div class="line"><button id="scan">Scan QR</button><button id="accept" class="primary">Continue →</button></div></div>
+</div>
+<div hidden id="live"><h2 id="liveTitle">Connected</h2><audio autoplay playsinline controls></audio><button id="mute">Mute source</button></div>
+<p id="status" role="status"></p><button id="stop" hidden>End session</button>
+<details><summary>How pairing works</summary><p>Open this app on both devices. Share the host’s invitation with the listener, then send the listener’s reply back. Scan the QR codes or copy the codes privately. Each invitation connects one listener. Only audio is transmitted.</p></details>
+</section></main>
+<footer>Same Wi-Fi &nbsp; · &nbsp; Direct WebRTC audio &nbsp; · &nbsp; No account required</footer>
+<dialog><video muted playsinline></video><p id="notice"></p><button id="close">Close</button></dialog>
+</body></html>
