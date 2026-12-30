@@ -3,17 +3,16 @@ package com.example.wifiaudiostreamer
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.*
+import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Process
 import kotlinx.coroutines.*
-import java.io.InputStream
-import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.CopyOnWriteArrayList
+
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -28,11 +27,23 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class AudioStreamManager(
     private val context: Context,
+    private val ended: () -> Unit,
+    private val browser: BrowserSession?,
+    private val pin: String,
+    private val intercom: Boolean,
+    private val screen: Boolean,
+    private val synchronizedPlay: Boolean,
+    private val saver: Boolean,
+    private val meter: (String) -> Unit,
     private val onStatus: (String) -> Unit,
-    private val onClientCountChanged: ((Int) -> Unit)? = null
+    private val onClientCountChanged: ((Int) -> Unit)? = null,
+    private val micBridge: Boolean = false,
+    private val onPinRequired: (() -> Unit)? = null
 ) {
 
     private val isStreaming = AtomicBoolean(false)
+    private val isMicBridgeActive = AtomicBoolean(false)
+    private var micBridgeJob: Job? = null
     private var streamScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     // ── Audio Config ────────────────────────────────────────────────────────
@@ -53,29 +64,44 @@ class AudioStreamManager(
     private var clientSocket: Socket? = null   // Listener mode only
 
     // ── Broadcast list (shared by both App and Browser clients) ──────────────
-    private val clientStreams = CopyOnWriteArrayList<OutputStream>()
-    private var clientCount = 0
+
 
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private val udpSendBuf = ByteArray(16384)
+    private val udpSendHeader = ByteBuffer.wrap(udpSendBuf)
+    private val udpDatagram = java.net.DatagramPacket(udpSendBuf, udpSendBuf.size)
 
     // ════════════════════════════════════════════════════════════════════════
     //  HOST
     // ════════════════════════════════════════════════════════════════════════
 
     fun startHost(projection: MediaProjection?) {
+        isStreaming.set(true)
         streamScope.launch {
             try {
-                close()
-                isStreaming.set(true)
+                if (!isStreaming.get()) return@launch
+                // WebRTC pairing is private. Do not advertise or open the LAN servers.
+                if (browser != null) {
+                    startAudioCapture(projection)
+                    return@launch
+                }
+                if (screen && projection != null) feed = ScreenFeed(context,projection,saver)
                 onStatus("Host: Starting servers…")
 
-                launch(Dispatchers.IO) { runAppServer() }
+                if (pin.isEmpty()) launch(Dispatchers.IO) { runAppServer() }
+                launch(Dispatchers.IO) { runCatching { Nearby.respond { isStreaming.get() } }.onFailure { onStatus("Discovery unavailable") } }
+                launch(Dispatchers.IO) { runCatching { runAdvanced() }.onFailure { if (isStreaming.get()) onStatus("Android server failed: $it") } }
+                launch(Dispatchers.IO) { runCatching { runUdpAudioServer() } }
                 launch(Dispatchers.IO) { runHttpServer() }
                 startAudioCapture(projection)
 
             } catch (e: Exception) {
                 onStatus("Host Error: ${e.message}")
+                close()
+            } finally {
+                ended()
             }
         }
     }
@@ -93,9 +119,8 @@ class AudioStreamManager(
                 val client = appServerSocket?.accept() ?: continue
                 client.tcpNoDelay = true   // Nagle OFF — critical for low latency
                 onStatus("App client connected: ${client.inetAddress.hostAddress}")
-                clientStreams.add(client.getOutputStream())
-                clientCount++
-                onClientCountChanged?.invoke(clientCount)
+                if (client.inetAddress.hostAddress.orEmpty() in blocked) client.close()
+                else streamScope.launch { runCatching { serve(client,false) } }
             }
         } catch (e: Exception) {
             if (isStreaming.get()) onStatus("App server stopped: ${e.message}")
@@ -127,6 +152,7 @@ class AudioStreamManager(
             val input  = socket.getInputStream()
             val output = socket.getOutputStream()
 
+            socket.soTimeout = 5000
             // Consume HTTP request headers
             val buf = ByteArray(4096)
             var total = 0
@@ -139,21 +165,72 @@ class AudioStreamManager(
 
             val requestStr = String(buf, 0, total)
             val firstLine = requestStr.lines().firstOrNull() ?: ""
-            val isStreamRequest = firstLine.contains("/stream") ||
-                    requestStr.contains("Accept: audio", ignoreCase = true) ||
-                    requestStr.contains("Range:", ignoreCase = true)
-
-            if (!isStreamRequest && (firstLine.contains("GET / ") || firstLine.contains("GET /index.html") || firstLine.contains("GET /?"))) {
-                // Serve interactive HTML5 Web Player with Low-Latency / Stable Mode
-                val html = getWebPlayerHtml()
-                val response = "HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: text/html; charset=utf-8\r\n" +
-                        "Content-Length: ${html.toByteArray(Charsets.UTF_8).size}\r\n" +
-                        "Connection: close\r\n" +
-                        "\r\n" + html
-                output.write(response.toByteArray(Charsets.UTF_8))
-                output.flush()
-                socket.close()
+            val path = firstLine.substringAfter("GET ", "").substringBefore(' ').substringBefore('?')
+            fun reply(status: String, type: String, data: ByteArray) {
+                socket.use {
+                    output.write(("HTTP/1.1 $status\r\nContent-Type: $type\r\nCache-Control: no-store\r\n" +
+                        "Content-Length: ${data.size}\r\nConnection: close\r\n\r\n").toByteArray())
+                    output.write(data)
+                }
+            }
+            val media = path in listOf("/stream","/screen.jpg","/opus","/access")
+            if (media && socket.inetAddress.hostAddress.orEmpty() in blocked) {
+                reply("403 Forbidden","text/plain",byteArrayOf())
+                return
+            }
+            if (media && pin.isNotEmpty()) {
+                val token = android.util.Base64.encodeToString("audio:$pin".toByteArray(),android.util.Base64.NO_WRAP)
+                val authorized = requestStr.lines().any {
+                    it.substringBefore(':').equals("Authorization",true) && it.substringAfter(':').trim() == "Basic $token"
+                }
+                if (!authorized) {
+                    socket.use { output.write("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Use audio and host PIN\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) }
+                    return
+                }
+            }
+            if (path == "/access") {
+                socket.use { output.write("HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()) }
+                return
+            }
+            if (path == "/screen.jpg") {
+                val jpeg = feed?.jpeg
+                reply(if (jpeg == null) "404 Not Found" else "200 OK","image/jpeg",jpeg ?: byteArrayOf())
+                return
+            }
+            if (path == "/opus") {
+                val codec = runCatching { OpusStream() }.getOrNull()
+                if (codec == null) {
+                    reply("501 Not Implemented","text/plain",byteArrayOf())
+                    return
+                }
+                codec.use {
+                    output.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/ogg; codecs=opus\r\n" +
+                        "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+                    codec.begin(output)
+                    serve(socket,false,opus=codec)
+                }
+                return
+            }
+            if (path != "/stream") {
+                val file = if (path == "/") "index.html" else path.removePrefix("/")
+                val mime = when (file) {
+                    "index.html" -> "text/html; charset=utf-8"
+                    "sw.js", "player.js" -> "application/javascript"
+                    "manifest.webmanifest" -> "application/manifest+json"
+                    "192.png", "512.png" -> "image/png"
+                    else -> null
+                }
+                socket.use {
+                    val body = if (mime == null) byteArrayOf()
+                        else context.assets.open(file).use { it.readBytes() }
+                    val status = if (mime == null) "404 Not Found" else "200 OK"
+                    output.write(("HTTP/1.1 $status\r\n" +
+                        "Content-Type: ${mime ?: "text/plain"}\r\n" +
+                        "Cache-Control: no-cache\r\n" +
+                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+                    output.write(body)
+                    output.flush()
+                }
                 return
             }
 
@@ -161,11 +238,11 @@ class AudioStreamManager(
             output.write(
                 ("HTTP/1.1 200 OK\r\n" +
                  "Content-Type: audio/wav\r\n" +
-                 "Connection: keep-alive\r\n" +
+                 "Connection: close\r\n" +
                  "Cache-Control: no-cache, no-store, must-revalidate\r\n" +
                  "Pragma: no-cache\r\n" +
                  "Expires: 0\r\n" +
-                 "Access-Control-Allow-Origin: *\r\n" +
+
                  "\r\n").toByteArray()
             )
             // WAV header with fake-infinite length so browsers treat it as a continuous stream
@@ -173,204 +250,11 @@ class AudioStreamManager(
             output.flush()
 
             onStatus("Browser client connected: ${socket.inetAddress.hostAddress}")
-            clientStreams.add(output)
-            clientCount++
-            onClientCountChanged?.invoke(clientCount)
+            serve(socket,false)
 
         } catch (e: Exception) {
             try { socket.close() } catch (_: Exception) {}
         }
-    }
-
-    private fun getWebPlayerHtml(): String {
-        return """
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WiFi Audio Streamer</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-        body { background: #0A0A14; color: #E8E6FF; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
-        .card { background: #131224; border: 1px solid #2E2C5A; border-radius: 24px; padding: 32px; max-width: 440px; width: 100%; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center; }
-        .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; background: rgba(57, 229, 160, 0.12); border: 1px solid rgba(57, 229, 160, 0.3); border-radius: 20px; color: #39E5A0; font-size: 12px; font-weight: bold; letter-spacing: 1px; margin-bottom: 20px; }
-        .dot { width: 8px; height: 8px; border-radius: 50%; background: #39E5A0; }
-        .pulse { animation: pulse 1.5s infinite; }
-        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(57, 229, 160, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(57, 229, 160, 0); } 100% { box-shadow: 0 0 0 0 rgba(57, 229, 160, 0); } }
-        h1 { font-size: 22px; font-weight: 800; letter-spacing: 0.5px; margin-bottom: 6px; }
-        .subtitle { color: #8A88B0; font-size: 13px; margin-bottom: 24px; }
-        .mode-toggle { background: #1C1B35; border-radius: 14px; padding: 4px; display: flex; gap: 4px; margin-bottom: 20px; }
-        .mode-btn { flex: 1; padding: 12px 10px; border: none; border-radius: 10px; background: transparent; color: #8A88B0; font-weight: bold; font-size: 13px; cursor: pointer; transition: all 0.2s; }
-        .mode-btn.active { background: linear-gradient(135deg, #7C5FFF, #00D4FF); color: #FFF; box-shadow: 0 4px 12px rgba(124, 95, 255, 0.3); }
-        .mode-desc { font-size: 12px; color: #8A88B0; margin-bottom: 24px; min-height: 36px; line-height: 1.4; }
-        .play-btn { width: 100%; padding: 16px; border: none; border-radius: 16px; font-size: 16px; font-weight: bold; cursor: pointer; background: linear-gradient(135deg, #7C5FFF, #00D4FF); color: #FFF; letter-spacing: 0.8px; transition: transform 0.1s, opacity 0.2s; }
-        .play-btn:active { transform: scale(0.98); }
-        .play-btn.stop { background: linear-gradient(135deg, #FF4D6B, #FF7A00); }
-        .status-box { margin-top: 20px; font-size: 12px; color: #8A88B0; font-family: monospace; }
-        audio { display: none; }
-    </style>
-</head>
-<body>
-    <div class="card">
-        <div class="badge"><div class="dot pulse"></div>RECEIVER READY</div>
-        <h1>WiFi Audio Streamer</h1>
-        <div class="subtitle">Select your playback mode below</div>
-
-        <div class="mode-toggle">
-            <button id="btnLowLatency" class="mode-btn active" onclick="setMode('low')">⚡ Low Latency</button>
-            <button id="btnStable" class="mode-btn" onclick="setMode('stable')">🛡️ Smooth</button>
-        </div>
-
-        <div id="modeDesc" class="mode-desc">
-            Ultra-fast real-time audio (~200ms). Perfect for videos, movies, and sync.
-        </div>
-
-        <button id="btnPlay" class="play-btn" onclick="togglePlay()">START LISTENING</button>
-        <div id="statusText" class="status-box">Status: Idle</div>
-
-        <audio id="audioEl" preload="none"></audio>
-    </div>
-
-    <script>
-        let currentMode = 'low';
-        let isPlaying = false;
-        let audioCtx = null;
-        let abortController = null;
-        let nextStartTime = 0;
-        const audioEl = document.getElementById('audioEl');
-
-        function setMode(mode) {
-            if (isPlaying) togglePlay(); // stop before switching
-            currentMode = mode;
-            document.getElementById('btnLowLatency').className = 'mode-btn' + (mode === 'low' ? ' active' : '');
-            document.getElementById('btnStable').className = 'mode-btn' + (mode === 'stable' ? ' active' : '');
-            document.getElementById('modeDesc').innerText = mode === 'low'
-                ? "Ultra-fast real-time audio (~200ms). Perfect for videos, movies, and sync."
-                : "Smooth buffered audio (~2-3s). Ideal for music & weak Wi-Fi without glitches.";
-        }
-
-        async function togglePlay() {
-            if (isPlaying) {
-                stopAudio();
-            } else {
-                startAudio();
-            }
-        }
-
-        function startAudio() {
-            isPlaying = true;
-            document.getElementById('btnPlay').innerText = "STOP LISTENING";
-            document.getElementById('btnPlay').className = "play-btn stop";
-            document.getElementById('statusText').innerText = "Status: Connecting...";
-
-            if (currentMode === 'stable') {
-                audioEl.src = "/stream?t=" + Date.now();
-                audioEl.play().then(() => {
-                    document.getElementById('statusText').innerText = "Status: Playing (Smooth Mode)";
-                }).catch(err => {
-                    document.getElementById('statusText').innerText = "Error: " + err.message;
-                    stopAudio();
-                });
-            } else {
-                startLowLatencyStream();
-            }
-        }
-
-        function stopAudio() {
-            isPlaying = false;
-            document.getElementById('btnPlay').innerText = "START LISTENING";
-            document.getElementById('btnPlay').className = "play-btn";
-            document.getElementById('statusText').innerText = "Status: Stopped";
-
-            if (audioEl) {
-                audioEl.pause();
-                audioEl.removeAttribute('src');
-                audioEl.load();
-            }
-            if (abortController) {
-                abortController.abort();
-                abortController = null;
-            }
-            if (audioCtx) {
-                audioCtx.close();
-                audioCtx = null;
-            }
-            nextStartTime = 0;
-        }
-
-        async function startLowLatencyStream() {
-            try {
-                audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
-                if (audioCtx.state === 'suspended') await audioCtx.resume();
-
-                abortController = new AbortController();
-                const response = await fetch('/stream?t=' + Date.now(), { signal: abortController.signal });
-                const reader = response.body.getReader();
-                let headerSkipped = false;
-                let residual = new Uint8Array(0);
-
-                document.getElementById('statusText').innerText = "Status: Streaming (Low Latency)";
-                nextStartTime = audioCtx.currentTime + 0.05;
-
-                while (isPlaying) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-
-                    let data = value;
-                    if (!headerSkipped) {
-                        if (data.length <= 44) continue;
-                        data = data.slice(44); // Skip 44-byte WAV header
-                        headerSkipped = true;
-                    }
-
-                    // Combine residual from previous chunk
-                    const combined = new Uint8Array(residual.length + data.length);
-                    combined.set(residual);
-                    combined.set(data, residual.length);
-
-                    // 16-bit stereo = 4 bytes per frame
-                    const numFrames = Math.floor(combined.length / 4);
-                    if (numFrames === 0) {
-                        residual = combined;
-                        continue;
-                    }
-
-                    const playableBytes = numFrames * 4;
-                    const pcmData = combined.subarray(0, playableBytes);
-                    residual = combined.slice(playableBytes);
-
-                    const int16 = new Int16Array(pcmData.buffer, pcmData.byteOffset, numFrames * 2);
-                    const audioBuffer = audioCtx.createBuffer(2, numFrames, 44100);
-                    const left = audioBuffer.getChannelData(0);
-                    const right = audioBuffer.getChannelData(1);
-
-                    for (let i = 0; i < numFrames; i++) {
-                        left[i]  = int16[i * 2]     / 32768.0;
-                        right[i] = int16[i * 2 + 1] / 32768.0;
-                    }
-
-                    const source = audioCtx.createBufferSource();
-                    source.buffer = audioBuffer;
-                    source.connect(audioCtx.destination);
-
-                    if (nextStartTime < audioCtx.currentTime) {
-                        nextStartTime = audioCtx.currentTime + 0.02;
-                    }
-                    source.start(nextStartTime);
-                    nextStartTime += audioBuffer.duration;
-                }
-            } catch (err) {
-                if (isPlaying) {
-                    document.getElementById('statusText').innerText = "Stream ended / error: " + err.message;
-                    stopAudio();
-                }
-            }
-        }
-    </script>
-</body>
-</html>
-        """.trimIndent()
     }
 
     @SuppressLint("MissingPermission")
@@ -378,11 +262,13 @@ class AudioStreamManager(
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
 
+            val captureBufSize = MIN_BUFFER_SIZE.coerceAtLeast(CHUNK_SIZE * 16)
             audioRecord = if (projection != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // Internal system audio via MediaProjection
                 val config = AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
                     .build()
                 AudioRecord.Builder()
                     .setAudioFormat(
@@ -392,20 +278,37 @@ class AudioStreamManager(
                             .setChannelMask(CHANNEL_CONFIG_IN)
                             .build()
                     )
-                    .setBufferSizeInBytes(MIN_BUFFER_SIZE)
+                    .setBufferSizeInBytes(captureBufSize)
                     .setAudioPlaybackCaptureConfig(config)
                     .build()
             } else {
                 // Microphone — try stereo, fall back to mono for device compatibility
-                tryCreateMicRecord()
+                tryCreateMicRecord(captureBufSize)
             }
 
             audioRecord?.startRecording()
             val buffer = ByteArray(CHUNK_SIZE)
+            val isMic = projection == null
+            // Both network protocols expect stereo, even on mono-only microphones.
+            val stereo = if (audioRecord?.channelCount == 1) ByteArray(CHUNK_SIZE * 2) else null
 
             while (isStreaming.get()) {
                 val read = audioRecord?.read(buffer, 0, CHUNK_SIZE) ?: 0
-                if (read > 0) broadcastAudio(buffer, read)
+                if (read < 0) error("AudioRecord read failed ($read)")
+                if (read == 0) continue
+                if (isMic) applyMicHeadroom(buffer, read)
+                if (stereo == null) {
+                    broadcastAudio(buffer, read)
+                } else {
+                    for (i in 0 until read step 2) {
+                        val offset = 2 * i
+                        stereo[offset] = buffer[i]
+                        stereo[offset + 1] = buffer[i + 1]
+                        stereo[offset + 2] = buffer[i]
+                        stereo[offset + 3] = buffer[i + 1]
+                    }
+                    broadcastAudio(stereo, read * 2)
+                }
             }
         } catch (e: Exception) {
             onStatus("Capture error: ${e.message}")
@@ -414,19 +317,42 @@ class AudioStreamManager(
         }
     }
 
+    /** Applies 0.90x headroom to raw PCM16 mic audio to avoid ADC peak clipping on PC speakers. */
+    private fun applyMicHeadroom(pcm: ByteArray, length: Int) {
+        var i = 0
+        while (i + 1 < length) {
+            val sample = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
+            val scaled = (sample * 29491) / 32768
+            pcm[i] = (scaled and 0xFF).toByte()
+            pcm[i + 1] = ((scaled shr 8) and 0xFF).toByte()
+            i += 2
+        }
+    }
+
+    private fun attachNoiseSuppressor(rec: AudioRecord) {
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = if (NoiseSuppressor.isAvailable()) {
+            runCatching {
+                NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        } else null
+    }
+
     /**
      * Tries stereo mic first; silently falls back to mono if the device doesn't support it.
-     * Mono fallback does NOT affect latency or sync — only channel count changes.
+     * Each mono sample is sent to both output channels.
      */
     @SuppressLint("MissingPermission")
-    private fun tryCreateMicRecord(): AudioRecord {
+    private fun tryCreateMicRecord(bufSize: Int = MIN_BUFFER_SIZE.coerceAtLeast(CHUNK_SIZE * 16)): AudioRecord {
         return try {
             val rec = AudioRecord(
                 MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE, CHANNEL_CONFIG_IN, AUDIO_FORMAT, MIN_BUFFER_SIZE
+                SAMPLE_RATE, CHANNEL_CONFIG_IN, AUDIO_FORMAT, bufSize
             )
-            if (rec.state == AudioRecord.STATE_INITIALIZED) rec
-            else { rec.release(); createMonoMicRecord() }
+            if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                attachNoiseSuppressor(rec)
+                rec
+            } else { rec.release(); createMonoMicRecord() }
         } catch (_: Exception) {
             onStatus("Stereo mic unavailable — falling back to mono")
             createMonoMicRecord()
@@ -437,91 +363,435 @@ class AudioStreamManager(
     private fun createMonoMicRecord(): AudioRecord {
         val monoBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AUDIO_FORMAT
-        )
-        return AudioRecord(
+        ).coerceAtLeast(CHUNK_SIZE * 8)
+        val rec = AudioRecord(
             MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AUDIO_FORMAT, monoBuffer
         )
+        if (rec.state == AudioRecord.STATE_INITIALIZED) attachNoiseSuppressor(rec)
+        return rec
     }
 
-    /**
-     * Broadcasts one audio chunk to every connected client.
-     * Dead clients are detected on write failure and immediately cleaned up.
-     */
+    private val peers = java.util.concurrent.ConcurrentHashMap<Socket,java.util.concurrent.ArrayBlockingQueue<ByteArray>>()
+    private val udpPeers = java.util.concurrent.ConcurrentHashMap<java.net.SocketAddress, Long>()
+    private var udpServerSocket: java.net.DatagramSocket? = null
+    private var udpSeq = 0
+    private val blocked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private var advanced: ServerSocket? = null
+    private var feed: ScreenFeed? = null
+    private var eq: android.media.audiofx.Equalizer? = null
+    @Volatile private var volume = 85
+    private var bass = 50
+    private var treble = 50
+
+    @Volatile private var outputDevice: AudioDeviceInfo? = null
+
+    fun routeTo(device: AudioDeviceInfo?) {
+        outputDevice = device
+        val track = audioTrack ?: return
+        if (!track.setPreferredDevice(device)) onStatus("Output unavailable. Using system routing.")
+    }
+
+    fun tone(level: Int, low: Int, high: Int) {
+        volume = level
+        bass = low
+        treble = high
+        runCatching {
+            audioTrack?.setVolume(level / 100f)
+            eq?.let { effect ->
+                val range = effect.bandLevelRange
+                for (i in 0 until effect.numberOfBands) {
+                    val value = when (i) {
+                        0 -> low
+                        effect.numberOfBands - 1 -> high
+                        else -> 50
+                    }
+                    effect.setBandLevel(i.toShort(), ((value-50)*20).coerceIn(range[0].toInt(),range[1].toInt()).toShort())
+                }
+            }
+        }
+    }
+
+    fun listeners() = (peers.keys.mapNotNull { it.inetAddress.hostAddress } +
+        udpPeers.keys.mapNotNull { (it as? java.net.InetSocketAddress)?.address?.hostAddress }).distinct()
+    fun block(ip: String) {
+        blocked.add(ip)
+        peers.keys.filter { it.inetAddress.hostAddress == ip }.forEach { runCatching { it.close() } }
+        udpPeers.keys.filter { (it as? java.net.InetSocketAddress)?.address?.hostAddress == ip }.forEach { udpPeers.remove(it) }
+    }
+
+    private fun updateTotalClients() {
+        onClientCountChanged?.invoke(peers.size + udpPeers.size)
+    }
+
+    private fun serve(socket: Socket, framed: Boolean, talk: Boolean = false, opus: OpusStream? = null) {
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(32)
+        peers[socket] = queue
+        updateTotalClients()
+        try {
+            if (talk) streamScope.launch { runCatching { playReply(socket) } }
+            while (isStreaming.get() && !socket.isClosed) {
+                val packet = queue.poll(1,java.util.concurrent.TimeUnit.SECONDS) ?: continue
+                val start = if (framed) 0 else 12
+                if (opus == null) socket.getOutputStream().write(packet,start,packet.size-start)
+                else opus.write(packet)
+            }
+        } finally {
+            peers.remove(socket)
+            socket.close()
+            updateTotalClients()
+        }
+    }
+
+    private fun runUdpAudioServer() {
+        val sock = java.net.DatagramSocket(null).apply {
+            reuseAddress = true
+            bind(java.net.InetSocketAddress(50008))
+            runCatching { trafficClass = 0xB8 } // WMM AC_VO low-latency Wi-Fi QoS priority
+            soTimeout = 500
+            sendBufferSize = 65536
+        }
+        udpServerSocket = sock
+        onStatus("Host: Low-latency UDP ready on port 50008")
+        val recvBuf = ByteArray(256)
+        sock.use {
+            while (isStreaming.get()) {
+                val pkt = java.net.DatagramPacket(recvBuf, recvBuf.size)
+                try {
+                    sock.receive(pkt)
+                } catch (_: java.net.SocketTimeoutException) {
+                    continue
+                } catch (_: Exception) {
+                    break
+                }
+                val ip = pkt.address.hostAddress.orEmpty()
+                if (ip in blocked) continue
+                val msg = String(pkt.data, 0, pkt.length).trim()
+                if (msg.startsWith("JOIN:") || msg.startsWith("PING:")) {
+                    val reqPin = msg.substringAfter(":", "")
+                    if (reqPin == pin) {
+                        val isNew = udpPeers.put(pkt.socketAddress, System.currentTimeMillis()) == null
+                        if (isNew) {
+                            updateTotalClients()
+                            onStatus("UDP listener connected: $ip")
+                        }
+                        if (msg.startsWith("JOIN:")) {
+                            val ack = "OK:${System.currentTimeMillis()}".toByteArray()
+                            runCatching { sock.send(java.net.DatagramPacket(ack, ack.size, pkt.socketAddress)) }
+                        }
+                    } else if (msg.startsWith("JOIN:")) {
+                        val rej = "ERR_PIN".toByteArray()
+                        runCatching { sock.send(java.net.DatagramPacket(rej, rej.size, pkt.socketAddress)) }
+                    }
+                } else if (msg == "BYE") {
+                    if (udpPeers.remove(pkt.socketAddress) != null) updateTotalClients()
+                }
+            }
+        }
+    }
+
+    private fun runAdvanced() {
+        val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(50006)) }
+        advanced = server
+        server.use {
+            while (isStreaming.get()) {
+                val socket = server.accept()
+                streamScope.launch {
+                    runCatching {
+                        socket.use connection@{
+                            if (socket.inetAddress.hostAddress.orEmpty() in blocked) return@connection
+                            socket.soTimeout = 4000
+                            socket.tcpNoDelay = true
+                            val input = java.io.DataInputStream(socket.getInputStream())
+                            val output = java.io.DataOutputStream(socket.getOutputStream())
+                            val size = input.readUnsignedByte()
+                            require(size <= 8)
+                            val key = ByteArray(size).also { input.readFully(it) }
+                            val talk = input.readBoolean() && intercom
+                            if (String(key) != pin) { output.writeByte(0); return@connection }
+                            output.writeByte(if (talk) 2 else 1)
+                            output.writeLong(System.currentTimeMillis())
+                            socket.soTimeout = 0
+                            serve(socket,true,talk)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun playReply(socket: Socket) {
+        val track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(16000)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AUDIO_FORMAT).build())
+            .setBufferSizeInBytes(maxOf(4096,AudioTrack.getMinBufferSize(16000,AudioFormat.CHANNEL_OUT_MONO,AUDIO_FORMAT))).build()
+        try {
+            track.play()
+            val data = ByteArray(640)
+            val source = java.io.DataInputStream(socket.getInputStream())
+            while (isStreaming.get() && !socket.isClosed) {
+                source.readFully(data)
+                track.write(data,0,data.size)
+            }
+        } catch (_: Exception) {} finally { track.release() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendReply(socket: Socket) {
+        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,
+            AudioFormat.CHANNEL_IN_MONO,AUDIO_FORMAT,maxOf(4096,AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AUDIO_FORMAT)))
+        try {
+            mic.startRecording()
+            val data = ByteArray(640)
+            while (isStreaming.get() && !socket.isClosed) {
+                val size = mic.read(data,0,data.size)
+                if (size <= 0) break
+                socket.getOutputStream().write(data,0,size)
+            }
+        } finally { mic.release() }
+    }
+
     private fun broadcastAudio(buffer: ByteArray, length: Int) {
-        val dead = mutableListOf<OutputStream>()
-        for (stream in clientStreams) {
-            try {
-                stream.write(buffer, 0, length)
-            } catch (_: Exception) {
-                dead.add(stream)
+        if (browser != null) {
+            browser.offer(buffer, length)
+            return
+        }
+        val uSock = udpServerSocket
+        if (uSock != null && udpPeers.isNotEmpty() && length + 10 <= udpSendBuf.size) {
+            synchronized(udpSendBuf) {
+                val now = System.currentTimeMillis()
+                udpSeq = (udpSeq + 1) and 0xFFFF
+                udpSendHeader.clear()
+                udpSendHeader.putShort(udpSeq.toShort())
+                udpSendHeader.putLong(now)
+                System.arraycopy(buffer, 0, udpSendBuf, 10, length)
+                udpDatagram.length = length + 10
+                var removed = false
+                val it = udpPeers.entries.iterator()
+                while (it.hasNext()) {
+                    val entry = it.next()
+                    if (now - entry.value > 5000L) {
+                        it.remove()
+                        removed = true
+                    } else {
+                        udpDatagram.socketAddress = entry.key
+                        runCatching { uSock.send(udpDatagram) }
+                    }
+                }
+                if (removed) updateTotalClients()
             }
         }
-        if (dead.isNotEmpty()) {
-            for (d in dead) {
-                clientStreams.remove(d)
-                try { d.close() } catch (_: Exception) {}
+        if (peers.isNotEmpty()) {
+            val packet = ByteBuffer.allocate(length+12).putLong(System.currentTimeMillis())
+                .putInt(length).put(buffer,0,length).array()
+            for (queue in peers.values) {
+                if (!queue.offer(packet)) { queue.poll(); queue.offer(packet) }
             }
-            clientCount = maxOf(0, clientCount - dead.size)
-            onClientCountChanged?.invoke(clientCount)
-            onStatus("${dead.size} client(s) disconnected.")
         }
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    //  LISTENER (Android app client side)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /**
-     * Connects to a host and plays audio.
-     * Automatically reconnects if the connection drops (up to 10 retries, 3 s apart).
-     * tcpNoDelay and PERFORMANCE_MODE_LOW_LATENCY are kept throughout — no latency impact.
-     */
     fun startListener(hostIp: String) {
         isStreaming.set(true)
         streamScope.launch {
-            var attempt = 0
-            val maxRetries = 10
-
-            while (isStreaming.get() && attempt <= maxRetries) {
-                if (attempt > 0) {
-                    onStatus("Reconnecting in 3 s… (attempt $attempt/$maxRetries)")
-                    delay(3_000)
-                    if (!isStreaming.get()) break
-                }
+            var failures = 0
+            while (isStreaming.get()) {
                 try {
-                    onStatus("Connecting to $hostIp:$APP_PORT…")
-                    val socket = Socket(hostIp, APP_PORT).also {
-                        it.tcpNoDelay = true   // Keep Nagle OFF for low latency
-                    }
+                    val socket = Socket()
                     clientSocket = socket
-                    onStatus("Connected — playing audio…")
-                    attempt = 0   // Reset on successful connection
-                    startAudioPlayback(socket.getInputStream())
-                    // Reach here when stream ends naturally (host closed)
-                    if (isStreaming.get()) {
-                        onStatus("Host stream ended.")
-                        attempt++
+                    socket.use {
+                        socket.tcpNoDelay = true
+                        socket.soTimeout = 5000
+                        try {
+                            socket.connect(java.net.InetSocketAddress(hostIp,50006),3500)
+                        } catch (e: java.net.ConnectException) {
+                            if (pin.isNotEmpty() || intercom || synchronizedPlay) throw e
+                            Socket().use { legacy ->
+                                clientSocket = legacy
+                                legacy.soTimeout = 5000
+                                legacy.connect(java.net.InetSocketAddress(hostIp,APP_PORT),3000)
+                                onStatus("Connected to $hostIp")
+                                startAudioPlayback(java.io.DataInputStream(legacy.getInputStream()),0,0,true)
+                            }
+                            return@use
+                        }
+                        val input = java.io.DataInputStream(socket.getInputStream())
+                        val output = java.io.DataOutputStream(socket.getOutputStream())
+                        val sent = System.currentTimeMillis()
+                        output.write(byteArrayOf(pin.length.toByte()) + pin.toByteArray() + byteArrayOf(if (intercom) 1 else 0))
+                        val accepted = input.readUnsignedByte()
+                        if (accepted == 0) {
+                            isStreaming.set(false)
+                            onStatus("PIN rejected. Enter Host PIN.")
+                            onPinRequired?.invoke()
+                            return@launch
+                        }
+                        val remote = input.readLong()
+                        val rtt = System.currentTimeMillis() - sent
+                        val offset = sent + rtt/2 - remote
+                        if (accepted == 2 && intercom) launch(Dispatchers.IO) {
+                            runCatching { sendReply(socket) }.onFailure { onStatus("Intercom stopped") }
+                        } else if (intercom) onStatus("Host disabled intercom")
+                        if (micBridge) setMicBridgeEnabled(true, hostIp)
+                        failures = 0
+                        onStatus("Connected to $hostIp")
+                        startAudioPlayback(input,offset,rtt)
                     }
                 } catch (e: Exception) {
-                    if (!isStreaming.get()) break
-                    onStatus("Connection failed: ${e.message}")
-                    attempt++
+                    if (isStreaming.get()) onStatus("Connection lost. Retrying…")
                 }
+                if (isStreaming.get()) delay(minOf(10000L,1000L shl minOf(4,failures++)))
             }
-            if (attempt > maxRetries) onStatus("Max retries reached. Stopped.")
         }
     }
 
-    private fun startAudioPlayback(input: InputStream) {
+    @Suppress("DEPRECATION")
+    private fun setBluetoothScoActive(enable: Boolean) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (enable) {
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val bt = am.availableCommunicationDevices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                    }
+                    if (bt != null) am.setCommunicationDevice(bt)
+                } else {
+                    am.startBluetoothSco()
+                    am.isBluetoothScoOn = true
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice()
+                } else {
+                    am.isBluetoothScoOn = false
+                    am.stopBluetoothSco()
+                }
+                am.mode = AudioManager.MODE_NORMAL
+            }
+        }
+    }
+
+    fun setMicBridgeEnabled(enabled: Boolean, hostIp: String) {
+        if (enabled) {
+            if (isMicBridgeActive.getAndSet(true)) return
+            micBridgeJob = streamScope.launch(Dispatchers.IO) { runUdpMicSender(hostIp) }
+        } else {
+            isMicBridgeActive.set(false)
+            micBridgeJob?.cancel()
+            micBridgeJob = null
+            setBluetoothScoActive(false)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runUdpMicSender(hostIp: String) {
+        var mic: AudioRecord? = null
+        var aec: android.media.audiofx.AcousticEchoCanceler? = null
+        var ns: android.media.audiofx.NoiseSuppressor? = null
+        var sock: java.net.DatagramSocket? = null
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            setBluetoothScoActive(true)
+            val addr = java.net.InetAddress.getByName(hostIp.trim().substringBefore(":"))
+            sock = java.net.DatagramSocket().apply { soTimeout = 900 }
+            val joinMsg = "JOIN:$pin".toByteArray()
+            sock.send(java.net.DatagramPacket(joinMsg, joinMsg.size, addr, 50009))
+
+            val ackBuf = ByteArray(128)
+            val ackPkt = java.net.DatagramPacket(ackBuf, ackBuf.size)
+            try {
+                sock.receive(ackPkt)
+            } catch (_: java.net.SocketTimeoutException) {
+                onStatus("Mic Bridge: Host did not respond on UDP 50009")
+                isMicBridgeActive.set(false)
+                return
+            }
+            val reply = String(ackPkt.data, 0, ackPkt.length).trim()
+            if (reply == "ERR_PIN") {
+                onStatus("Mic Bridge: Host PIN rejected.")
+                isMicBridgeActive.set(false)
+                onPinRequired?.invoke()
+                return
+            }
+            if (!reply.startsWith("OK_MIC")) {
+                isMicBridgeActive.set(false)
+                return
+            }
+
+            val rate = 16000
+            val chunkBytes = 640 // 20ms @ 16kHz mono PCM16
+            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AUDIO_FORMAT)
+                .coerceAtLeast(chunkBytes * 4)
+            mic = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AUDIO_FORMAT,
+                minBuf
+            )
+            if (mic.state != AudioRecord.STATE_INITIALIZED) {
+                onStatus("Mic Bridge: Could not open microphone")
+                return
+            }
+            runCatching {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                    aec = android.media.audiofx.AcousticEchoCanceler.create(mic.audioSessionId)?.apply { enabled = true }
+                }
+                if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    ns = android.media.audiofx.NoiseSuppressor.create(mic.audioSessionId)?.apply { enabled = true }
+                }
+            }
+            mic.startRecording()
+            onStatus("Mic Bridge active -> $hostIp:50009 (BT Headset)")
+
+            val pingJob = streamScope.launch(Dispatchers.IO) {
+                val pingBytes = "PING:$pin".toByteArray()
+                val pingPkt = java.net.DatagramPacket(pingBytes, pingBytes.size, addr, 50009)
+                while (isMicBridgeActive.get() && isStreaming.get()) {
+                    runCatching { sock.send(pingPkt) }
+                    delay(1200)
+                }
+            }
+
+            val pcm = ByteArray(chunkBytes)
+            val pktBuf = ByteArray(chunkBytes + 2)
+            var seq = 0
+            while (isMicBridgeActive.get() && isStreaming.get()) {
+                val read = mic.read(pcm, 0, chunkBytes)
+                if (read <= 0) break
+                seq = (seq + 1) and 0xFFFF
+                pktBuf[0] = ((seq ushr 8) and 0xFF).toByte()
+                pktBuf[1] = (seq and 0xFF).toByte()
+                System.arraycopy(pcm, 0, pktBuf, 2, read)
+                sock.send(java.net.DatagramPacket(pktBuf, read + 2, addr, 50009))
+            }
+            pingJob.cancel()
+        } catch (e: Exception) {
+            if (isMicBridgeActive.get()) onStatus("Mic Bridge stopped: ${e.message}")
+        } finally {
+            runCatching { sock?.send(java.net.DatagramPacket("BYE".toByteArray(), 3, java.net.InetAddress.getByName(hostIp.trim().substringBefore(":")), 50009)) }
+            runCatching { aec?.release() }
+            runCatching { ns?.release() }
+            runCatching { mic?.stop(); mic?.release() }
+            runCatching { sock?.close() }
+            isMicBridgeActive.set(false)
+            setBluetoothScoActive(false)
+        }
+    }
+
+    private fun startAudioPlayback(input: java.io.DataInputStream, offset: Long, rtt: Long, legacy: Boolean = false) {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            val forVoiceCall = isMicBridgeActive.get() || micBridge
 
             audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(if (forVoiceCall) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                        .setContentType(if (forVoiceCall) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
                 .setAudioFormat(
@@ -531,22 +801,53 @@ class AudioStreamManager(
                         .setChannelMask(CHANNEL_CONFIG_OUT)
                         .build()
                 )
-                .setBufferSizeInBytes(MIN_BUFFER_SIZE)
+                .setBufferSizeInBytes(maxOf(MIN_BUFFER_SIZE,AudioTrack.getMinBufferSize(SAMPLE_RATE,CHANNEL_CONFIG_OUT,AUDIO_FORMAT)))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)  // Keep — critical for A/V sync
                 .build()
 
-            audioTrack?.play()
-            val buffer = ByteArray(CHUNK_SIZE)
-
+            val track = audioTrack ?: return
+            routeTo(outputDevice)
+            eq = runCatching { android.media.audiofx.Equalizer(0,track.audioSessionId).apply { enabled = true } }.getOrNull()
+            tone(volume,bass,treble)
+            track.play()
+            val buffer = ByteArray(16384)
+            var target = if (synchronizedPlay) 250L else if (saver) 90L else 24L
+            var last = 0L
+            var underruns = 0
+            var frames = 0L
             while (isStreaming.get()) {
-                val n = input.read(buffer)
-                if (n == -1) break
-                audioTrack?.write(buffer, 0, n)
+                val captured = if (legacy) System.currentTimeMillis() else input.readLong() + offset
+                val n = if (legacy) CHUNK_SIZE else input.readInt()
+                require(n in 4..buffer.size && n % 4 == 0)
+                input.readFully(buffer,0,n)
+                val now = System.currentTimeMillis()
+                val age = now - captured
+                val queued = (frames - (track.playbackHeadPosition.toLong() and 0xffffffffL)).coerceAtLeast(0)*1000/SAMPLE_RATE
+                if (now-last > 2000) {
+                    val drops = track.underrunCount - underruns
+                    underruns = track.underrunCount
+                    if (!synchronizedPlay && !saver) target = (target + if (drops > 0) 12 else -2).coerceIn(18L,120L)
+                    val network = if (legacy) "Legacy" else "RTT ${rtt}ms at join • age ${age}ms"
+                    meter("$network • buffer ${queued}ms • ${if (drops > 0) "Unstable" else "Stable"}")
+                    last = now
+                }
+                if (age > target + 100 && age < 5000) continue
+                val wait = target - age - queued
+                if (wait in 3..500) Thread.sleep(wait)
+                var written = 0
+                while (written < n) {
+                    val count = track.write(buffer,written,n-written)
+                    if (count <= 0) return
+                    written += count
+                }
+                frames += n/4
             }
         } catch (e: Exception) {
             if (isStreaming.get()) onStatus("Playback error: ${e.message}")
         } finally {
+            eq?.release()
+            eq = null
             audioTrack?.stop()
             audioTrack?.release()
             audioTrack = null
@@ -563,26 +864,28 @@ class AudioStreamManager(
         onStatus("Stopped.")
     }
 
-    private fun close() {
-        try {
-            for (s in clientStreams) try { s.close() } catch (_: Exception) {}
-            clientStreams.clear()
-            clientCount = 0
-            onClientCountChanged?.invoke(0)
-
-            audioRecord?.stop(); audioRecord?.release()
-            audioTrack?.stop();  audioTrack?.release()
-
-            appServerSocket?.close()
-            httpServer?.close()
-            clientSocket?.close()
-        } catch (_: Exception) {}
-
-        audioRecord    = null
-        audioTrack     = null
-        appServerSocket = null
-        httpServer     = null
-        clientSocket   = null
+    @Synchronized private fun close() {
+        isStreaming.set(false)
+        isMicBridgeActive.set(false)
+        micBridgeJob?.cancel()
+        micBridgeJob = null
+        setBluetoothScoActive(false)
+        streamScope.cancel()
+        runCatching { feed?.close() }
+        feed = null
+        peers.keys.forEach { runCatching { it.close() } }
+        peers.clear()
+        udpPeers.clear()
+        runCatching { udpServerSocket?.close() }
+        udpServerSocket = null
+        onClientCountChanged?.invoke(0)
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = null
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
+        listOf(appServerSocket,httpServer,advanced).forEach { runCatching { it?.close() } }
+        runCatching { clientSocket?.close() }
     }
 
     /**

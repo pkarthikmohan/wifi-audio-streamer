@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Monochrome Dark Palette (Always Dark) -->
+    <color name="bg_dark">#0D0D0D</color>
+    <color name="dark_surface">#171717</color>
+    <color name="dark_card">#212121</color>
+    <color name="dark_elevated">#2F2F2F</color>
+    <color name="dark_border">#333333</color>
+
+    <!-- Monochrome Primary + Functional Accents -->
+    <color name="accent_purple">#FFFFFF</color>
+    <color name="accent_purple_dim">#CCCCCC</color>
+    <color name="accent_cyan">#ECECEC</color>
+    <color name="accent_green">#10A37F</color>
+    <color name="accent_red">#EF4444</color>
+
+    <!-- Text -->
+    <color name="text_primary">#ECECEC</color>
+    <color name="text_secondary">#9B9B9B</color>
+
+    <!-- Material3 role aliases -->
+    <color name="primary">#FFFFFF</color>
+    <color name="onPrimary">#0D0D0D</color>
+    <color name="primaryContainer">@color/dark_elevated</color>
+    <color name="onPrimaryContainer">@color/text_primary</color>
+    <color name="secondary">#B4B4B4</color>
+    <color name="onSecondary">#0D0D0D</color>
+    <color name="secondaryContainer">@color/dark_surface</color>
+    <color name="onSecondaryContainer">@color/text_primary</color>
+    <color name="error">@color/accent_red</color>
+    <color name="surfaceVariant">@color/dark_card</color>
+    <color name="onSurface">@color/text_primary</color>
+    <color name="onSurfaceVariant">@color/text_secondary</color>
+    <color name="success_container">#102A22</color>
+    <color name="on_success_container">@color/accent_green</color>
+
+    <!-- Standard -->
+    <color name="white">#FFFFFF</color>
+    <color name="black">#0D0D0D</color>
+    <color name="purple_200">#FFFFFF</color>
+    <color name="purple_500">#FFFFFF</color>
+    <color name="purple_700">#CCCCCC</color>
+    <color name="teal_200">#B4B4B4</color>
+    <color name="teal_700">#8E8E8E</color>
+</resources>

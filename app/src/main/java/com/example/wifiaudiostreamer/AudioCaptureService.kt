@@ -12,12 +12,9 @@ import androidx.core.app.NotificationCompat
 
 class AudioCaptureService : Service() {
 
-    override fun onCreate() {
-        super.onCreate()
-        startForegroundService()
-    }
-
-    private fun startForegroundService() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val type = intent?.getIntExtra("type", ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            ?: return START_NOT_STICKY
         val channelId = "AudioStreamerChannel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
@@ -37,11 +34,13 @@ class AudioCaptureService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 1, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                type
             )
         } else {
             startForeground(1, notification)
         }
+        intent.getParcelableExtra<android.os.ResultReceiver>("ready")?.send(1, null)
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

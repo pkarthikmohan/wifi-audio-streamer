@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/192.png">
+    <meta name="theme-color" content="#0D0D0D">
+    <title>WiFi Audio</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        body { background: #0D0D0D; color: #ECECEC; display: flex; justify-content: center; align-items: center; min-height: 100svh; padding: 20px; }
+        .card { background: #171717; border: 1px solid #2A2A2A; border-radius: 20px; padding: 28px; max-width: 420px; width: 100%; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center; }
+        .badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; background: #102A22; border: 1px solid #10A37F; border-radius: 999px; color: #10A37F; font-size: 11px; font-family: ui-monospace, monospace; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 18px; }
+        .dot { width: 7px; height: 7px; border-radius: 50%; background: #10A37F; }
+        .pulse { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0.7); } 70% { box-shadow: 0 0 0 8px rgba(16, 163, 127, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0); } }
+        h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; color: #FFFFFF; }
+        .subtitle { color: #9B9B9B; font-size: 13px; margin-bottom: 22px; }
+        .subtitle a { color: #FFFFFF; text-decoration: underline; }
+        .mode-toggle { background: #212121; border: 1px solid #333333; border-radius: 14px; padding: 4px; display: flex; gap: 4px; margin-bottom: 16px; }
+        .mode-btn { flex: 1; padding: 10px; border: none; border-radius: 10px; background: transparent; color: #9B9B9B; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+        .mode-btn.active { background: #FFFFFF; color: #0D0D0D; }
+        .mode-desc { font-size: 12px; color: #9B9B9B; margin-bottom: 18px; min-height: 32px; line-height: 1.4; }
+        .play-btn { width: 100%; padding: 15px; border: none; border-radius: 999px; font-size: 15px; font-weight: 700; cursor: pointer; background: #FFFFFF; color: #0D0D0D; transition: transform 0.1s, opacity 0.2s; }
+        .play-btn:active { transform: scale(0.98); }
+        .play-btn.stop { background: #EF4444; color: #FFFFFF; }
+        .status-box { margin-top: 16px; font-size: 12px; color: #9B9B9B; font-family: ui-monospace, monospace; }
+        audio { display: none; }
+        .settings { margin: 14px 0 18px; text-align: left; font-size: 13px; color: #ECECEC; background: #212121; border: 1px solid #2F2F2F; border-radius: 14px; padding: 12px 14px; }
+        .settings label { display:flex; align-items:center; gap:10px; margin:10px 0; cursor:pointer; }
+        .settings input[type=range] { flex:1; min-width:0; accent-color:#FFFFFF; }
+        .settings input[type=checkbox] { accent-color:#FFFFFF; width:16px; height:16px; }
+        .settings select { margin-left:auto; padding:6px 8px; background:#171717; color:#ECECEC; border:1px solid #333333; border-radius:8px; }
+        .settings summary { cursor:pointer; padding:6px 0; color:#9B9B9B; font-weight:600; }
+        .settings small { display:block; color:#9B9B9B; font-size:11px; margin-bottom:6px; }
+        #screen { width:100%; border-radius:10px; margin-top:10px; border: 1px solid #333333; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="badge"><div class="dot pulse"></div>RECEIVER READY</div>
+        <h1>WiFi Audio</h1>
+        <div class="subtitle"><a href="/access">Unlock a protected stream</a> with username "audio" and the host PIN.</div>
+
+        <div class="mode-toggle">
+            <button id="btnLowLatency" class="mode-btn active" onclick="setMode('low')">Low Latency</button>
+            <button id="btnStable" class="mode-btn" onclick="setMode('stable')">Smooth</button>
+        </div>
+
+        <div id="modeDesc" class="mode-desc">
+            Adaptive buffering for video and live audio.
+        </div>
+
+        <div class="settings">
+            <label>Volume <input id="volume" type="range" value="85"></label>
+            <details>
+                <summary>Playback settings</summary>
+                <label>Bass <input type="range" id="bass" min="-10" max="10" value="0"></label>
+                <label>Treble <input type="range" id="treble" min="-10" max="10" value="0"></label>
+                <small>Tone controls apply in Low Latency mode.</small>
+                <label><input id="opus" type="checkbox"> Opus (compatible hosts, Smooth mode)</label>
+                <label><input id="retry" type="checkbox" checked> Reconnect automatically</label>
+                <label>Sleep timer <select id="sleep"><option value="0">Off</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hour</option></select></label>
+            </details>
+            <label><input id="watch" type="checkbox"> View shared Android screen</label>
+            <img id="screen" alt="Waiting for screen sharing" hidden>
+        </div>
+        <button id="btnPlay" class="play-btn" onclick="togglePlay()">Start listening</button>
+        <div role="status" id="statusText" class="status-box">Status: Idle</div>
+
+        <p id="install" style="margin-top:16px;color:#9B9B9B;font-size:12px">Add to Home Screen in Safari or bookmark for quick access.</p>
+        <audio id="audioEl" preload="none"></audio>
+    </div>
+
+    <script src="/player.js"></script>
+</body>
+</html>

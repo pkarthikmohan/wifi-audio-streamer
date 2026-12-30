@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.wifiaudiostreamer"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "2.2.0"
     }
 
     buildTypes {
@@ -46,5 +46,16 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // ZXing: QR code generation (offline, no internet needed)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
 }
+
+// Package the same pairing client that GitHub Pages serves under docs/.
+val bundleBrowser by tasks.registering(Sync::class) {
+    from(rootProject.file("docs")) {
+        into("browser")
+    }
+    into(layout.buildDirectory.dir("generated/browserAssets"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/browserAssets"))
+tasks.named("preBuild") { dependsOn(bundleBrowser) }
