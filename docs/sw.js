@@ -1,6 +1,17 @@
-const cacheName = 'wifi-browser-' + self.registration.scope + '-4';
+const cacheName = 'wifi-browser-' + self.registration.scope + '-5';
 const files = ['./','index.html','app.js','android.js','vendor.js','style.css','192.png','512.png','app.webmanifest'];
-self.oninstall = event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
+// Refresh versioned assets without changing URLs used by the offline player and Android.
+self.oninstall = event => event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await Promise.all(files.map(async file => {
+        const url = new URL(file, self.registration.scope);
+        url.searchParams.set('build', '5');
+        const response = await fetch(url, {cache: 'reload'});
+        if (!response.ok) throw new Error('Cannot cache ' + file);
+        await cache.put(file, response);
+    }));
+    await self.skipWaiting();
+})());
 self.onactivate = event => event.waitUntil(caches.keys().then(names => Promise.all(names
     .filter(name => name.startsWith('wifi-browser-' + self.registration.scope + '-') && name !== cacheName)
     .map(name => caches.delete(name)))));
