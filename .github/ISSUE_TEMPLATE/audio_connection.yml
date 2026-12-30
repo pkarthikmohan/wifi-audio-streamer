@@ -1,0 +1,35 @@
+name: Audio or connection problem
+description: Report silence, delay, dropouts, discovery or pairing problems.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. This form is public. Omit PINs, QR codes, IP addresses and private recordings. [Report vulnerabilities privately](https://github.com/pkarthikmohan/wifi-audio-streamer/security/advisories/new).
+  - type: textarea
+    id: field-1
+    attributes:
+      label: Devices and app versions
+      description: Example — Windows x64 v2.2.5 host to Android 14 v2.2.0 listener
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: Setup
+      description: Include the audio source, Wi-Fi or hotspot, connection method and speaker or headset.
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, and at which step did the problem start?
+    validations:
+      required: true
+  - type: textarea
+    id: field-4
+    attributes:
+      label: Expected and actual playback
+      description: Describe the difference, how often it happens and any workarounds.
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/pkarthikmohan/wifi-audio-streamer/security/advisories/new
+    about: Use this private channel for security issues.
+  - name: Setup and troubleshooting
+    url: https://pkarthikmohan.github.io/wifi-audio-streamer/guide.html
+    about: Find instructions for Android, Windows and browsers.
