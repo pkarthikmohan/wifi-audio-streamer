@@ -258,7 +258,7 @@ function draw() {
         const x = (i-36)/36;
         const energy = analyser ? bins[Math.abs(i-36)]/255 : (0.35+0.65*Math.sin(i*.47)**2)*Math.exp(-3*x*x);
         const h = 7 + 320*energy;
-        pen.fillStyle = i<37 ? '#6ae8c1' : '#b5a6ff';
+        pen.fillStyle = '#fff';
         pen.beginPath();
         pen.roundRect(i*12,210-h/2,7,h,4);
         pen.fill();

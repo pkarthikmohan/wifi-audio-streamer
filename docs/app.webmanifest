@@ -1,1 +1,1 @@
-{"name":"WiFi Audio Streamer","short_name":"WiFi Audio","start_url":"./","scope":"./","display":"standalone","theme_color":"#121121","background_color":"#121121","icons":[{"src":"192.png","type":"image/png","sizes":"192x192"},{"src":"512.png","type":"image/png","sizes":"512x512"}]}
+{"name":"WiFi Audio Streamer","short_name":"WiFi Audio","start_url":"./","scope":"./","display":"standalone","theme_color":"#ffffff","background_color":"#ffffff","icons":[{"src":"192.png","type":"image/png","sizes":"192x192"},{"src":"512.png","type":"image/png","sizes":"512x512"}]}

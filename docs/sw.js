@@ -1,4 +1,4 @@
-const cacheName = 'wifi-browser-' + self.registration.scope + '-3';
+const cacheName = 'wifi-browser-' + self.registration.scope + '-4';
 const files = ['./','index.html','app.js','android.js','vendor.js','style.css','192.png','512.png','app.webmanifest'];
 self.oninstall = event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
 self.onactivate = event => event.waitUntil(caches.keys().then(names => Promise.all(names
