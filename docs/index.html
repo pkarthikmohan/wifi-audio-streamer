@@ -2,6 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#fff"><meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://pkarthikmohan.github.io/wifi-audio-streamer/">
 <title>WiFi Audio Streamer – Android APK &amp; Windows Download</title>
 <meta name="description" content="Download WiFi Audio Streamer for Android and Windows, or stream audio between browsers on the same local Wi-Fi network without an account.">
 <script>if(window.WifiNative || location.hash.startsWith('#android-') || matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.documentElement.classList.add('embedded')</script>
@@ -15,11 +16,12 @@
 <a class="version" href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/tag/v2.0.0">V2.0.0 RELEASE ↗</a>
 <h1>Stream audio<br>over <span>Wi-Fi.</span></h1>
 <p>Listen to your PC on your phone, or turn another device into a wireless speaker. All you need is the same Wi-Fi network.</p>
-<div class="downloads">
+<div class="downloads" id="downloads">
 <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/wifi-audio-streamer-v2.2.0-release.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18a11 11 0 0 1 22 0Z"/><path d="m5 4 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.5"/><g fill="#000"><circle cx="7" cy="14" r="1.2"/><circle cx="17" cy="14" r="1.2"/></g></svg><span>Download APK<b>Android 10+ · v2.2.0</b></span></a>
 <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/WiFiAudio-Windows-x64-v2.2.5.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4l9-1v8H1zm11-1.3L23 1v10H12zM1 13h9v8l-9-1zm11 0h11v10l-11-1.7z"/></svg><span>Download EXE<b>Windows x64 · v2.2.5</b></span></a>
 </div>
-<a class="jump" href="#player">Open browser player ↓</a>
+<div class="quicklinks"><a class="jump" href="#player">Open browser player ↓</a>
+<a class="jump" href="guide.html">User manual →</a></div>
 </div>
 <svg class="art" style="background:white;isolation:isolate" viewBox="0 0 500 350" aria-hidden="true">
 <g fill="none" stroke="black" stroke-dasharray="1 6" stroke-width="1.5"><circle cx="250" cy="175" r="164"/><circle cx="250" cy="175" r="128"/><circle cx="250" cy="175" r="93"/></g>
@@ -53,6 +55,21 @@
 <p id="status" role="status"></p><button id="stop" hidden>End session</button>
 <details><summary>How pairing works</summary><p>On Android, select Send audio to PWA or Listen to a PWA host. In a browser, open this app. Share the host’s invitation with the listener, then send the listener’s reply back. Scan the QR codes or copy the codes privately. Each invitation connects one listener. Only audio is transmitted.</p></details>
 </section></main>
+<aside class="help" aria-label="Setup guides">
+<h2>How to stream audio over Wi-Fi</h2>
+<p>Choose where the sound starts and where you want to hear it.</p>
+<div class="routes">
+<a href="guide.html#phone-to-phone">Android to Android ↗</a>
+<a href="guide.html#pc-to-phone">Windows to Android ↗</a>
+<a href="guide.html#phone-to-pc">Android to Windows ↗</a>
+<a href="guide.html#pc-to-pc">Windows to Windows ↗</a>
+<a href="guide.html#local-browser">Listen on iPhone or in a browser ↗</a>
+<a href="guide.html#pairing">Pair two browsers ↗</a>
+<a href="guide.html#microphone">Use a phone mic on a PC ↗</a>
+<a href="guide.html#troubleshooting">Fix audio and connection issues ↗</a>
+</div>
+<a class="jump" href="guide.html">Read the full user manual →</a>
+</aside>
 <footer>Same Wi-Fi &nbsp; · &nbsp; Direct WebRTC audio &nbsp; · &nbsp; No account required</footer>
 <dialog><video muted playsinline></video><p id="notice"></p><button id="close">Close</button></dialog>
 </body></html>

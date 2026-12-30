@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to stream audio over Wi-Fi between Android, Windows and browsers | WiFi Audio Streamer</title>
+<meta name="description" content="Step-by-step WiFi Audio Streamer manual for phone to phone, PC to Android, Android to PC and laptop to laptop audio. Learn QR pairing, microphone setup and troubleshooting.">
+<link rel="canonical" href="https://pkarthikmohan.github.io/wifi-audio-streamer/guide.html">
+<link rel="icon" href="192.png">
+<style>
+*{box-sizing:border-box}
+html{scroll-padding-top:24px}
+body{margin:auto;width:min(90%,1100px);color:black;background:white;font:17px/1.63 Inter,"Helvetica Neue","Segoe UI",Arial,sans-serif}
+a{color:inherit;text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+header,footer,.brand,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header,footer{padding:24px 0;border-bottom:1px solid;font-size:15px}
+.brand{font-size:20px;letter-spacing:-.04em;font-weight:600;gap:10px;text-decoration:none}
+.pill{background:black;color:white;padding:9px 18px;border-radius:50px;text-decoration:none}
+.pill:hover{outline:1px solid black;outline-offset:3px}
+.intro{padding:clamp(34px,6vw,76px) 0 40px}
+small,nav b,h2 span{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
+h1,h2,h3{line-height:1.08;letter-spacing:-.045em}
+h1{font-size:clamp(40px,6.4vw,82px);margin:16px 0;letter-spacing:-.06em}
+em{font-family:Georgia,"Times New Roman",serif;font-weight:400}
+.intro p{max-width:64ch;margin-bottom:0}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:7%;align-items:start}
+nav{position:sticky;top:20px;border-top:1px solid;padding:24px 0;max-height:95vh;overflow:auto}
+nav a{display:block;text-decoration:none;padding:5px 0;font-size:15px;line-height:1.4}
+nav b{display:block;margin-bottom:12px}
+nav a:hover,nav a:focus-visible{text-decoration:underline}
+article{max-width:720px;min-width:0;overflow-wrap:anywhere}
+section{border-top:1px solid;padding:30px 0 36px}
+h2{font-size:clamp(29px,3.3vw,40px);margin:0 0 22px}h2 span{display:block;margin-bottom:14px}
+h3{font-size:22px;margin:28px 0 10px;letter-spacing:-.025em}
+p,ol,ul{margin:12px 0}ol,ul{padding-left:1.4em}li{padding-left:5px;margin:10px 0}
+li::marker{font-weight:600}
+.note{border-left:3px solid;padding-left:16px;font-size:16px;margin-top:20px}
+code{font-size:.91em}
+footer{border-top:1px solid;border-bottom:0}
+@media(max-width:830px){.layout{display:block}nav{position:static;max-height:none}nav a{padding:8px 0}body{font-size:16px}.brand{font-size:17px}header{padding:16px 0}.actions{font-size:14px}.intro{padding-bottom:28px}}
+@media print{nav,.actions,footer{display:none}.layout{display:block}body{font-size:11pt}h2,h3{break-after:avoid}li{break-inside:avoid}}
+</style>
+</head>
+<body id="top">
+<header><a class="brand" href="./"><img src="192.png" width="34" height="34" alt="">WiFi Audio Streamer</a>
+<div class="actions"><a href="./#player">Browser player</a><a class="pill" href="./#downloads">Download apps ↓</a></div></header>
+<main>
+<div class="intro">
+<small>WiFi Audio Streamer / User manual</small>
+<h1>Stream audio between<br>your <em>phone and laptop.</em></h1>
+<p>The <strong>Host</strong> sends sound. The <strong>Listener</strong> plays it. If you want to watch a movie on your laptop and hear it through earphones connected to your phone, choose <a href="#pc-to-phone">Windows to Android</a>.</p>
+</div>
+<div class="layout">
+<nav aria-label="Manual sections"><b>Choose your setup</b>
+<a href="#setup">01 &nbsp; Installation and setup</a>
+<a href="#phone-to-phone">02 &nbsp; Android → Android</a>
+<a href="#pc-to-phone">03 &nbsp; Windows → Android</a>
+<a href="#phone-to-pc">04 &nbsp; Android → Windows</a>
+<a href="#pc-to-pc">05 &nbsp; Windows → Windows</a>
+<a href="#local-browser">06 &nbsp; Listen in a browser</a>
+<a href="#pairing">07 &nbsp; Browser pairing</a>
+<a href="#microphone">08 &nbsp; Phone mic for PC calls</a>
+<a href="#controls">09 &nbsp; Speakers and controls</a>
+<a href="#troubleshooting">10 &nbsp; Troubleshooting</a>
+</nav>
+<article>
+<section id="setup">
+<h2><span>01 / Before you start</span>Install WiFi Audio Streamer</h2>
+<p>Choose the app for each device. The <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/tag/v2.0.0">v2.0.0 release</a> includes two builds with separate version numbers.</p>
+<ul>
+<li><strong>Android 10 or newer.</strong> <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/wifi-audio-streamer-v2.2.0-release.apk">Download the Android APK v2.2.0</a>. Open the downloaded file and tap <strong>Install</strong>. Android may ask for permission to install apps from the app that opened the APK.</li>
+<li><strong>Windows x64.</strong> <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/WiFiAudio-Windows-x64-v2.2.5.exe">Download the Windows EXE v2.2.5</a> and open it. If Windows asks about network access, use your trusted private network.</li>
+<li><strong>iPhone, iPad, Mac, Linux or Chromebook.</strong> Try the <a href="#local-browser">host’s listening page</a> or <a href="#pairing">browser pairing</a>. Available audio sources depend on the browser and device.</li>
+</ul>
+<p>Connect both devices to the same Wi-Fi. Without a router, open <strong>Host → Hotspot</strong> on Android, enable the hotspot in system settings and connect the second device to it. Some hotspots prevent devices from communicating.</p>
+<p>For a private session, set a temporary 4–8 digit PIN in the host’s <strong>Settings</strong> before streaming. Enter that PIN in the listener’s settings or when prompted. Leave the PIN blank on both devices for an open session.</p>
+<p class="note">Use a trusted network. The local streaming PIN controls access but does not encrypt the stream. Avoid sharing personal PINs, opening router ports or posting pairing codes publicly.</p>
+</section>
+<section id="phone-to-phone">
+<h2><span>02 / Mobile to mobile</span>Stream audio from one Android phone to another</h2>
+<ol>
+<li>On the sending phone, open <strong>Host</strong>. Leave <strong>System audio</strong> on for music, videos or games. Turn it off to send your microphone instead.</li>
+<li>Tap <strong>Start streaming</strong>. Approve the requested recording permissions. If prompted to share your screen for system audio, select the source you want to capture. Return to the app and tap Start again if needed.</li>
+<li>On the receiving phone, open <strong>Listener → Scan for nearby hosts</strong>. Select the address shown on the sending phone. You can also use <strong>Scan QR</strong> or type the host IP.</li>
+<li>Enter the PIN if required and tap <strong>Connect</strong>. Play audio on the sender. On the receiver, adjust <strong>Volume</strong> or choose <strong>Audio output</strong> for headphones.</li>
+</ol>
+<p>To reverse direction, disconnect the listener, stop the host and switch roles. For an iPhone receiving sound, use the <a href="#local-browser">browser steps</a>.</p>
+</section>
+<section id="pc-to-phone">
+<h2><span>03 / Laptop to mobile</span>Use an Android phone as a wireless PC speaker</h2>
+<ol>
+<li>On Windows, play a video or song. Check which speakers or headphones Windows is using.</li>
+<li>In WiFi Audio Streamer, select <strong>Host → Audio source</strong>. Choose <strong>Speaker Loopback</strong> for that same output device. This captures what the PC plays. A microphone source captures room sound instead.</li>
+<li>Click <strong>Start streaming</strong>. Keep the Windows app open and note its <strong>Host address</strong>.</li>
+<li>On Android, select <strong>Listener → Scan for nearby hosts</strong>, pick your PC, enter the PIN if needed and tap <strong>Connect</strong>.</li>
+<li>Plug earphones into the phone or select your paired Bluetooth device. Adjust the phone’s media volume and the app’s volume.</li>
+</ol>
+<p>For example, if the PC displays <code>http://192.168.1.50:8080</code>, enter only <code>192.168.1.50</code> in the app’s IP field. Use the full address in a browser. Your address will be different.</p>
+</section>
+<section id="phone-to-pc">
+<h2><span>04 / Mobile to laptop</span>Play Android audio through Windows speakers</h2>
+<ol>
+<li>On Android, choose <strong>Host</strong> and turn on <strong>System audio</strong>. Tap <strong>Start streaming</strong> and approve capture. Start playing audio in the source app.</li>
+<li>On the PC, choose <strong>Listener → Scan for nearby hosts</strong>. Select the phone or enter the phone’s IP under <strong>Host IP address</strong>.</li>
+<li>Click <strong>Connect</strong>. Supply the host PIN if requested. Check the Windows sound output, then adjust the listener’s volume.</li>
+</ol>
+<p>To send your voice to the PC speakers, stop the host and restart with <strong>System audio</strong> off. To use a headset as an input in a meeting, follow <a href="#microphone">Mic Bridge</a> instead.</p>
+</section>
+<section id="pc-to-pc">
+<h2><span>05 / Laptop to laptop</span>Stream audio between two Windows PCs</h2>
+<ol>
+<li>On the first PC, choose <strong>Host</strong>. Select the active <strong>Speaker Loopback</strong> output or a microphone, then click <strong>Start streaming</strong>.</li>
+<li>On the second PC, open <strong>Listener</strong>. Scan for hosts or enter the first PC’s local IP address. Use the same PIN, if set, and click <strong>Connect</strong>.</li>
+<li>Play a short clip on the first PC. Select your preferred speakers or headphones on the second PC. To swap roles, disconnect and stop streaming before starting the second PC as host.</li>
+</ol>
+<p>For a Mac or Chromebook, use the browser as the receiver. To send a supported browser tab from a laptop, use <a href="#pairing">browser pairing</a>.</p>
+</section>
+<section id="local-browser">
+<h2><span>06 / No receiver app</span>Listen on an iPhone, laptop or tablet in a browser</h2>
+<p>This method starts in the Android or Windows app. It works over the local network without loading the GitHub website on the listener.</p>
+<ol>
+<li>Start streaming in the host app. Find <strong>Host address</strong> and the QR code beside it.</li>
+<li>Scan that QR code with your phone camera or type the full address, including <code>http://</code> and <code>:8080</code>, into the receiving browser’s address bar.</li>
+<li>If a PIN is set, select <strong>Unlock a protected stream</strong>. Enter <code>audio</code> as the username and the host PIN as the password.</li>
+<li>Choose <strong>Low Latency</strong> for video or <strong>Smooth</strong> for music on unstable Wi-Fi. Tap <strong>Start listening</strong>. Keep the page open.</li>
+</ol>
+<p>Under <strong>Playback settings</strong>, try bass and treble in Low Latency mode or Opus in Smooth mode on compatible hosts. If Opus fails, turn it off and restart playback.</p>
+<p><strong>Share an Android screen.</strong> Before starting the Android host, set a PIN, turn on System audio and enable <strong>Share screen with browsers</strong> in Settings. Approve capture, unlock the local page and select <strong>View shared Android screen</strong>. Stop streaming when finished.</p>
+</section>
+<section id="pairing">
+<h2><span>07 / Browser to browser and Android</span>Pair two devices with invitation codes</h2>
+<p>Use this method for a laptop browser sending sound to a phone, two browsers, or an Android app paired with a browser. Open the <a href="./#player">browser player</a> on each device using a browser. The first visit needs internet access. Each session sends audio in one direction to one listener.</p>
+<h3>Choose who sends and who listens</h3>
+<ul>
+<li><strong>Browser → browser.</strong> Select <strong>Host</strong> on the sender and <strong>Listen</strong> on the receiver. On the host choose <strong>Tab or system audio</strong> if available, or <strong>Microphone</strong>.</li>
+<li><strong>Android app → browser.</strong> Select <strong>Host</strong> in Android, set System audio on or off, then tap <strong>Send to PWA</strong>. On the receiving browser choose <strong>Listen</strong>.</li>
+<li><strong>Browser → Android app.</strong> Choose <strong>Host</strong> and an audio source in the browser. On Android choose <strong>Listener → Listen to a PWA host</strong>.</li>
+</ul>
+<h3>Exchange the two codes</h3>
+<ol>
+<li>On the host, select <strong>Create invitation</strong>. If sharing a tab, choose the tab playing sound and enable audio in the sharing prompt. For voice, allow microphone access.</li>
+<li>On the listener, select <strong>Scan QR</strong> and scan the invitation, or paste the host’s <code>WA1</code> code. Select <strong>Continue</strong>.</li>
+<li>The listener now displays a reply. Back on the host, scan that reply or paste its <code>WA2</code> code, then select <strong>Continue</strong>.</li>
+<li>Keep both pairing screens open. Start playback on the host. Use <strong>End session</strong> to finish. If the network changes, generate a fresh invitation.</li>
+</ol>
+<p class="note">The large QR code beside Host address opens the local listening page. Only the QR codes inside the pairing screen work for this two-code exchange. Share codes privately.</p>
+<p>On iPhone or iPad, try listening first. If the browser only offers a microphone, it cannot send another app’s sound through this player. On a laptop, try a browser tab with audio sharing enabled.</p>
+</section>
+<section id="microphone">
+<h2><span>08 / Mic Bridge</span>Use a phone’s Bluetooth headset mic in a PC meeting</h2>
+<p>Keep Windows as the host and Android as the listener. Mic Bridge sends the headset microphone back to the PC while the phone receives the PC’s audio.</p>
+<ol>
+<li>Pair your Bluetooth headset with the Android phone. On Windows, set up a virtual audio cable if you do not already have one.</li>
+<li>In the Windows app, open <strong>Settings → Virtual Mic Sink</strong>. Choose the cable’s playback endpoint, for example <strong>CABLE Input</strong>. Return to Host, choose the PC speaker loopback and start streaming.</li>
+<li>Connect the Android listener to that PC. Turn on <strong>Send Bluetooth mic to PC</strong> and grant microphone permission.</li>
+<li>In your meeting app’s microphone settings, select the cable’s recording endpoint, for example <strong>CABLE Output</strong>. Speak and check the input meter before joining. Keep the meeting’s speaker output on the device you chose for loopback.</li>
+<li>After the meeting, turn off Mic Bridge and disconnect. Restore your usual microphone in the meeting app.</li>
+</ol>
+<p>If the input meter stays flat, check that Virtual Mic Sink is not set to Disabled. Restart the Windows host after changing the sink. Bluetooth microphone support varies by phone and headset.</p>
+</section>
+<section id="controls">
+<h2><span>09 / Playback and host settings</span>Use multiple phones as speakers</h2>
+<ol>
+<li>Start one Android host. On each receiving Android phone, open <strong>Settings → Listener options</strong> and turn on <strong>Sync speakers</strong> before connecting.</li>
+<li>Connect each listener to the same host through the app. Play a track with a steady beat and adjust each phone’s volume separately.</li>
+<li>For closer timing, use similar output devices. Speaker sync targets a 250 ms playback delay. Bluetooth and device differences can still cause an echo. For a single listener watching video, turn sync off and reconnect.</li>
+</ol>
+<h3>Talk back to an Android host</h3>
+<p>On the sending Android phone, set a PIN and enable <strong>Allow intercom replies</strong> before streaming. In the receiving Android app, enter that PIN and enable <strong>Send microphone to host (intercom)</strong> before connecting. Allow microphone access and use headphones to reduce feedback.</p>
+<h3>Adjust playback or end a session</h3>
+<p>Android listeners can adjust volume, bass and treble where supported. Use <strong>Audio output</strong> to request a speaker or Bluetooth device. Set a <strong>Sleep timer</strong> to stop later. Android hosts can review devices under <strong>Manage connected listeners</strong>.</p>
+<p>To stop one receiver, choose <strong>Disconnect</strong>. To end the stream for everyone, choose <strong>Stop streaming</strong> on the host. Stop any remaining screen-sharing session in the system controls.</p>
+</section>
+<section id="troubleshooting">
+<h2><span>10 / Troubleshooting</span>Fix connection and audio problems</h2>
+<h3>Why is my host missing from the scan?</h3>
+<p>Start the host first. Check that both devices are on the same network and enter the host’s current IP manually. Guest Wi-Fi may block communication between devices even when they use the same network name. Try a personal hotspot. On Windows, check the app’s private-network firewall permission.</p>
+<h3>Why does the app connect but play no sound?</h3>
+<p>Test with a local audio file. On Windows, match Speaker Loopback to the active playback device. On Android, confirm System audio is on and capture was allowed. Some apps restrict playback capture. Check the receiving device’s media volume and whether sound went to a Bluetooth headset.</p>
+<h3>How can I reduce delay or stuttering?</h3>
+<p>Move closer to the router and pause large transfers. For video, try Low Latency on the local listening page, disable speaker sync and test without Bluetooth. For music that keeps breaking up, try Smooth. If sound stops when the phone locks, test with Battery saver off and the app in the foreground.</p>
+<h3>Why does my QR code or PIN fail?</h3>
+<p>Check whether you are opening a local address or exchanging an invitation and reply. For a protected local browser stream, use the username <code>audio</code>. In the native apps use only the PIN. For browser pairing, start over with a new invitation and paste the code if the camera cannot scan it.</p>
+<h3>Can I stream without the internet?</h3>
+<p>Yes. Once the apps are installed, devices can stream over a local Wi-Fi network or a compatible hotspot. The host’s local listening page also works without an internet connection. Downloading the apps and opening the hosted browser player for the first time require internet access.</p>
+<p>Still stuck? <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/issues">Report an issue on GitHub</a> with your device models, app versions, connection direction and the relevant System Log message. Remove PINs, pairing codes and personal details first.</p>
+</section>
+</article></div></main>
+<footer><a href="#top">Back to top ↑</a><a href="./#player">Open browser player</a><a href="./#downloads">Download WiFi Audio Streamer</a></footer>
+</body></html>
