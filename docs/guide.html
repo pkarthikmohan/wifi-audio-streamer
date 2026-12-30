@@ -10,14 +10,14 @@
 <style>
 *{box-sizing:border-box}
 html{scroll-padding-top:24px}
-body{margin:auto;width:min(90%,1100px);color:black;background:white;font:17px/1.63 Inter,"Helvetica Neue","Segoe UI",Arial,sans-serif}
+body{margin:auto;width:min(90%,1100px);color:var(--ink);background:var(--paper);font:17px/1.63 Inter,"Helvetica Neue","Segoe UI",Arial,sans-serif}
 a{color:inherit;text-underline-offset:4px}
 a:hover{text-decoration-thickness:2px}
 header,footer,.brand,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 header,footer{padding:24px 0;border-bottom:1px solid;font-size:15px}
 .brand{font-size:20px;letter-spacing:-.04em;font-weight:600;gap:10px;text-decoration:none}
-.pill{background:black;color:white;padding:9px 18px;border-radius:50px;text-decoration:none}
-.pill:hover{outline:1px solid black;outline-offset:3px}
+.pill{background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:50px;text-decoration:none}
+.pill:hover{outline:1px solid var(--ink);outline-offset:3px}
 .intro{padding:clamp(34px,6vw,76px) 0 40px}
 small,nav b,h2 span{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
 h1,h2,h3{line-height:1.08;letter-spacing:-.045em}
@@ -40,11 +40,70 @@ code{font-size:.91em}
 footer{border-top:1px solid;border-bottom:0}
 @media(max-width:830px){.layout{display:block}nav{position:static;max-height:none}nav a{padding:8px 0}body{font-size:16px}.brand{font-size:17px}header{padding:16px 0}.actions{font-size:14px}.intro{padding-bottom:28px}}
 @media print{nav,.actions,footer{display:none}.layout{display:block}body{font-size:11pt}h2,h3{break-after:avoid}li{break-inside:avoid}}
-</style>
+
+:root{--ink:black;--paper:white;color-scheme:light}
+:root[data-theme="dark"]{--ink:white;--paper:black;color-scheme:dark}
+html{background:var(--paper);color:var(--ink)}
+[data-theme="dark"] header img,[data-theme="dark"] .art{filter:invert(1)}
+#theme-toggle{display:grid;place-items:center;width:44px;height:44px;flex:none;cursor:pointer;color:var(--ink);background:var(--paper);border:1px solid currentColor;border-radius:50%;padding:0}
+#theme-toggle:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+@media(hover:hover){#theme-toggle:hover{background:var(--ink);color:var(--paper)}}
+[data-theme="dark"] .moon,html:not([data-theme="dark"]) .sun{display:none}
+#theme-reset{font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:4px;background:none;color:inherit;cursor:pointer;border:0;padding:10px 0}
+#theme-reset[hidden]{display:none}
+@media print{#theme-toggle,#theme-reset{display:none}}</style>
+<meta name="theme-color" content="#fff">
+<script>
+(() => {
+  const root = document.documentElement;
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const key = 'wifi-audio-streamer:theme';
+  let choice;
+  function read() {
+    try { choice = localStorage.getItem(key); } catch {}
+    render();
+  }
+  function render() {
+    const manual = choice === 'light' || choice === 'dark';
+    const dark = manual ? choice === 'dark' : system.matches;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#000' : '#fff';
+    const button = document.getElementById('theme-toggle');
+    if (!button) return;
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    document.getElementById('theme-reset').hidden = !manual;
+  }
+  function select(value) {
+    choice = value;
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch {}
+    render();
+  }
+  read();
+  if (system.addEventListener) system.addEventListener('change', render);
+  else system.addListener(render);
+  window.addEventListener('storage', read);
+  window.addEventListener('pageshow', read);
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('theme-toggle').onclick = () =>
+      select(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    document.getElementById('theme-reset').onclick = () => select(null);
+    render();
+  });
+})();
+</script>
 </head>
 <body id="top">
 <header><a class="brand" href="./"><img src="192.png" width="34" height="34" alt="">WiFi Audio Streamer</a>
-<div class="actions"><a href="./#player">Browser player</a><a class="pill" href="./#downloads">Download apps ↓</a></div></header>
+<div class="actions"><a href="./#player">Browser player</a><a class="pill" href="./#downloads">Download apps ↓</a><button type="button" id="theme-toggle" aria-label="Switch theme">
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path class="moon" d="M20.7 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 10.9 10.9Z"/>
+<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+</svg></button></div></header>
 <main>
 <div class="intro">
 <small>WiFi Audio Streamer / User manual</small>
@@ -187,5 +246,5 @@ footer{border-top:1px solid;border-bottom:0}
 <p>Still stuck? <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/issues">Report an issue on GitHub</a> with your device models, app versions, connection direction and the relevant System Log message. Remove PINs, pairing codes and personal details first.</p>
 </section>
 </article></div></main>
-<footer><a href="#top">Back to top ↑</a><a href="./#player">Open browser player</a><a href="./#downloads">Download WiFi Audio Streamer</a></footer>
+<footer><a href="#top">Back to top ↑</a><a href="./#player">Open browser player</a><a href="./#downloads">Download WiFi Audio Streamer</a><button type="button" id="theme-reset" hidden>Use system theme</button></footer>
 </body></html>

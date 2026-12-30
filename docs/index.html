@@ -8,8 +8,55 @@
 <script>if(window.WifiNative || location.hash.startsWith('#android-') || matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.documentElement.classList.add('embedded')</script>
 <link rel="manifest" href="app.webmanifest"><link rel="icon" href="192.png"><link rel="apple-touch-icon" href="192.png">
 <link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const key = 'wifi-audio-streamer:theme';
+  let choice;
+  function read() {
+    try { choice = localStorage.getItem(key); } catch {}
+    render();
+  }
+  function render() {
+    const manual = choice === 'light' || choice === 'dark';
+    const dark = manual ? choice === 'dark' : system.matches;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#000' : '#fff';
+    const button = document.getElementById('theme-toggle');
+    if (!button) return;
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    document.getElementById('theme-reset').hidden = !manual;
+  }
+  function select(value) {
+    choice = value;
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch {}
+    render();
+  }
+  read();
+  if (system.addEventListener) system.addEventListener('change', render);
+  else system.addListener(render);
+  window.addEventListener('storage', read);
+  window.addEventListener('pageshow', read);
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('theme-toggle').onclick = () =>
+      select(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    document.getElementById('theme-reset').onclick = () => select(null);
+    render();
+  });
+})();
+</script>
 </head><body>
-<header><strong><img src="192.png" alt="" width="38"> WiFi Audio Streamer</strong><a class="source" href="https://github.com/pkarthikmohan/wifi-audio-streamer">GitHub ↗</a></header>
+<header><strong><img src="192.png" alt="" width="38"> WiFi Audio Streamer</strong><a class="source" href="https://github.com/pkarthikmohan/wifi-audio-streamer">GitHub ↗</a><button type="button" id="theme-toggle" aria-label="Switch theme">
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path class="moon" d="M20.7 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 10.9 10.9Z"/>
+<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+</svg></button></header>
 <div class="landing">
 <div class="hero">
 <div class="copy">
@@ -17,7 +64,7 @@
 <h1>Stream audio<br>over <span>Wi-Fi.</span></h1>
 <p>Listen to your PC on your phone, or turn another device into a wireless speaker. All you need is the same Wi-Fi network.</p>
 <div class="downloads" id="downloads">
-<a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/wifi-audio-streamer-v2.2.0-release.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18a11 11 0 0 1 22 0Z"/><path d="m5 4 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.5"/><g fill="#000"><circle cx="7" cy="14" r="1.2"/><circle cx="17" cy="14" r="1.2"/></g></svg><span>Download APK<b>Android 10+ · v2.2.0</b></span></a>
+<a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/wifi-audio-streamer-v2.2.0-release.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 18a11 11 0 0 1 22 0Z"/><path d="m5 4 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.5"/><g fill="var(--ink)"><circle cx="7" cy="14" r="1.2"/><circle cx="17" cy="14" r="1.2"/></g></svg><span>Download APK<b>Android 10+ · v2.2.0</b></span></a>
 <a href="https://github.com/pkarthikmohan/wifi-audio-streamer/releases/download/v2.0.0/WiFiAudio-Windows-x64-v2.2.5.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4l9-1v8H1zm11-1.3L23 1v10H12zM1 13h9v8l-9-1zm11 0h11v10l-11-1.7z"/></svg><span>Download EXE<b>Windows x64 · v2.2.5</b></span></a>
 </div>
 <div class="quicklinks"><a class="jump" href="#player">Open browser player ↓</a>
@@ -70,6 +117,6 @@
 </div>
 <a class="jump" href="guide.html">Read the full user manual →</a>
 </aside>
-<footer>Same Wi-Fi &nbsp; · &nbsp; Direct WebRTC audio &nbsp; · &nbsp; No account required</footer>
+<footer>Same Wi-Fi &nbsp; · &nbsp; Direct WebRTC audio &nbsp; · &nbsp; No account required<button type="button" id="theme-reset" hidden>Use system theme</button></footer>
 <dialog><video muted playsinline></video><p id="notice"></p><button id="close">Close</button></dialog>
 </body></html>
